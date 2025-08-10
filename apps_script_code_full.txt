@@ -1,0 +1,59 @@
+/**
+ * Google Apps Script Web App for NCS/EMG Tracker.
+ * Supports actions via GET (list) and POST with JSON {action, payload}
+ *
+ * Sheet columns expected (first row is header):
+ * Date | Location | NCS Count | EMG Notes
+ *
+ * doGet?action=list -> returns all rows with their row number.
+ * doPost -> JSON body: { action: 'create'|'update'|'delete', payload: { ... } }
+ *  - create: payload contains date, location, ncsCount, emgNotes
+ *  - update: payload contains sheetRow, date, location, ncsCount, emgNotes
+ *  - delete: payload contains sheetRow
+ */
+
+function doGet(e) {
+  var action = (e.parameter.action || 'list');
+  if (action === 'list') {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheets()[0];
+    var data = sheet.getDataRange().getValues();
+    var out = [];
+    for (var i = 1; i < data.length; i++) {
+      var row = data[i];
+      out.push({ row: i+1, date: row[0], location: row[1], ncsCount: row[2], emgNotes: row[3] });
+    }
+    return ContentService.createTextOutput(JSON.stringify({status:'ok', data: out})).setMimeType(ContentService.MimeType.JSON);
+  } else {
+    return ContentService.createTextOutput(JSON.stringify({status:'error', message:'Unsupported action'})).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doPost(e) {
+  try {
+    var body = JSON.parse(e.postData.contents);
+    var action = body.action;
+    var payload = body.payload || {};
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheets()[0];
+    if (action === 'create') {
+      var nextRow = sheet.getLastRow()+1;
+      sheet.appendRow([payload.date || new Date(), payload.location || '', payload.ncsCount || '', payload.emgNotes || '']);
+      return ContentService.createTextOutput(JSON.stringify({status:'ok', insertedRow: nextRow})).setMimeType(ContentService.MimeType.JSON);
+    } else if (action === 'update') {
+      var r = payload.sheetRow;
+      if (!r) throw 'sheetRow required';
+      sheet.getRange(r,1,1,4).setValues([[payload.date || '', payload.location || '', payload.ncsCount || '', payload.emgNotes || '']]);
+      return ContentService.createTextOutput(JSON.stringify({status:'ok'})).setMimeType(ContentService.MimeType.JSON);
+    } else if (action === 'delete') {
+      var r2 = payload.sheetRow;
+      if (!r2) throw 'sheetRow required';
+      sheet.deleteRow(r2);
+      return ContentService.createTextOutput(JSON.stringify({status:'ok'})).setMimeType(ContentService.MimeType.JSON);
+    } else {
+      return ContentService.createTextOutput(JSON.stringify({status:'error', message:'unknown action'})).setMimeType(ContentService.MimeType.JSON);
+    }
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({status:'error', message: err.toString()})).setMimeType(ContentService.MimeType.JSON);
+  }
+}
